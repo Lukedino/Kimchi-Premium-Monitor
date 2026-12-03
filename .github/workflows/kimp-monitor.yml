@@ -1,9 +1,16 @@
 name: Kimchi Premium Monitor
 
 on:
-  schedule:
-    - cron: '*/15 * * * *'
+  # 정시 실행은 GHA cron 대신 PA 디스패처(gha-schedules.json 의 kimchi-monitor 슬롯)가
+  # workflow_dispatch(run_mode=schedule)로 보낸다. GHA cron 은 하루 2~4회만 배달돼 24시간 공백이
+  # 생겼다(2026-12-03). 사람이 수동 실행하면 기본값 manual → 현황 리포트를 받는다.
   workflow_dispatch:
+    inputs:
+      run_mode:
+        description: 'manual = 현황 리포트 발송, schedule = 예약 실행과 동일(디스패처용)'
+        type: choice
+        options: [manual, schedule]
+        default: manual
 
 concurrency:
   group: kimp-state-${{ github.ref }}
@@ -37,7 +44,7 @@ jobs:
       - name: Run monitor
         id: monitor
         env:
-          RUN_MODE: ${{ github.event_name }}
+          RUN_MODE: ${{ (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'schedule') && 'schedule' || github.event_name }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           USDT_KIMP_LOW: ${{ vars.USDT_KIMP_LOW }}
