@@ -14,13 +14,13 @@
 # AGENTS.md — Kimchi-Premium-Monitor
 
 ## 1. 요약
-테더(USDT) 김치 프리미엄과 금 김치 프리미엄(KRX 금현물 vs 국제 금 시세 원화 환산)을 계산해, 임계값을 벗어나면 텔레그램으로 알리는 단일 파일 파이썬 봇이다. GitHub Actions 가 15분마다 실행하고, 직전 알림 상태와 최근 10건 이력을 `state.json` 에 적어 **매 실행마다 저장소에 커밋·push** 한다. 이 저장소는 **PUBLIC** 이다. 리뷰는 읽기 전용으로 진행한다(수정·커밋·push 금지).
+테더(USDT) 김치 프리미엄과 금 김치 프리미엄(KRX 금현물 vs 국제 금 시세 원화 환산)을 계산해, 임계값을 벗어나면 텔레그램으로 알리는 단일 파일 파이썬 봇이다. PA 디스패처가 매시 `workflow_dispatch(run_mode=schedule)` 로 실행하고(2026-12-03, 종전 GHA cron 15분), 직전 알림 상태와 최근 10건 이력을 `state.json` 에 적어 **매 실행마다 저장소에 커밋·push** 한다. 이 저장소는 **PUBLIC** 이다. 리뷰는 읽기 전용으로 진행한다(수정·커밋·push 금지).
 
 ## 2. 파일 지도
 | 경로 | 역할 |
 |---|---|
 | `monitor.py` | 진입점. 상태 관리 → 데이터 수집 → 김프 계산 → 알림 판단 → 텔레그램 → 상태 커밋 |
-| `.github/workflows/kimp-monitor.yml` | 주 워크플로. cron `*/15 * * * *` + `workflow_dispatch` |
+| `.github/workflows/kimp-monitor.yml` | 주 워크플로. `workflow_dispatch` 만(입력 `run_mode`: manual/schedule). 정시 실행은 PA 디스패처 |
 | `state.json` | 봇이 쓰는 상태 파일. 키: `history`(최대 10건), `last_alert`(`usdt_low`·`usdt_high`·`gold_low`·`gold_high`) |
 | `requirements.txt` | `requests`, `yfinance` 를 `==` 로 고정(해시 고정은 아님, 전이 의존성 미고정) |
 | `README.md` | 사용법 |
@@ -30,7 +30,7 @@
 
 ## 3. 실행 구조
 - **진입점**: `python monitor.py` → `main()`. 순서: `load_state()` → `get_usd_krw_rate()` → 테더 블록 → 금 블록 → `add_history()` → (수동 실행이면 현황 리포트) → `send_telegram()` → `save_state()`.
-- **트리거**: GitHub Actions 예약(15분) 또는 수동. `RUN_MODE=${{ github.event_name }}` 이 `workflow_dispatch` 이면 알림 조건과 무관하게 현황 리포트를 1건 보낸다.
+- **트리거**: PA 디스패처(`run_mode=schedule` → `RUN_MODE=schedule`) 또는 수동(기본 `manual` → `RUN_MODE=workflow_dispatch`). 수동이면 알림 조건과 무관하게 현황 리포트를 1건 보낸다.
 - **환경변수**(이름만): 시크릿 `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` / 저장소 변수 `USDT_KIMP_LOW`, `USDT_KIMP_HIGH`, `GOLD_KIMP_LOW`, `GOLD_KIMP_HIGH`. 미설정 시 코드 기본값 LOW=0, HIGH=10. 실제 운영 값은 **미확인**(저장소 설정에 있음).
 - **데이터 소스와 폴백**: 환율 = 네이버 → Yahoo(`KRW=X`) → er-api / 국내 금 = 네이버 API → 네이버 데스크톱 페이지 정규식 / 국제 금 = Swissquote → Yahoo(`GC=F`) / USDT = Upbit(폴백 없음).
 - **상태 저장**: `save_state()` 가 `state.json` 을 쓰고 `subprocess.run(["git", ...])` 로 `add` → `diff --cached --quiet` → `commit -m "update state [skip ci]"`(작성자 `kimp-bot`) → `push`.

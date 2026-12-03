@@ -150,7 +150,14 @@ class OperatingWorkflowTests(unittest.TestCase):
         self.assertNotIn("KIMCHI_PUBLISH_TOKEN", notify)
         self.assertEqual(text.count("GITHUB_TOKEN"), 2)
         self.assertIn("     contents: write" + chr(10) + "     actions: read" + chr(10), text)
-        self.assertIn("cron: '*/15 * * * *'", text)
+        # 정시 실행은 PA 디스패처가 workflow_dispatch(run_mode=schedule)로 보낸다. GHA cron 을 되살리면
+        # PA 감시가 다시 이 워크플로의 예약 누락을 추적하고, 디스패처와 이중 실행된다.
+        self.assertNotIn("schedule:", text.split("concurrency:", 1)[0])
+        self.assertIn("options: [manual, schedule]", text)
+        self.assertIn("default: manual", text)
+        self.assertIn(
+            "RUN_MODE: ${{ (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'schedule')"
+            " && 'schedule' || github.event_name }}", collect)
         self.assertIn("cancel-in-progress: false", text)
 
 
