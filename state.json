@@ -1,14 +1,6 @@
 {
   "history": [
     {
-      "time": "2026-12-04T14:55:22.452431+09:00",
-      "usdt_kimp": 2.9412,
-      "gold_kimp": 0.47,
-      "usd_krw": 1319.2,
-      "intl_gold_usd_oz": 3644.465,
-      "krx_gold_krw_g": 155300.0
-    },
-    {
       "time": "2026-12-04T15:25:21.027022+09:00",
       "usdt_kimp": 3.2209,
       "gold_kimp": 0.2879,
@@ -79,45 +71,62 @@
       "usd_krw": 1323.5,
       "intl_gold_usd_oz": 3643.6800000000003,
       "krx_gold_krw_g": 155090.0
+    },
+    {
+      "time": "2026-12-04T19:55:19.772435+09:00",
+      "usdt_kimp": 3.0001,
+      "gold_kimp": -0.0265,
+      "usd_krw": 1323.3,
+      "intl_gold_usd_oz": 3646.2799999999997,
+      "krx_gold_krw_g": 155090.0
     }
   ],
-  "last_alert": {},
+  "last_alert": {
+    "gold_low": {
+      "value": -0.026538373827955795,
+      "time": "2026-12-04T19:55:19.772435+09:00",
+      "step_level": 0,
+      "usd_krw": 1323.3,
+      "intl_gold_usd_oz": 3646.2799999999997,
+      "krx_gold_krw_g": 155090.0
+    }
+  },
   "health": {
     "fx": {
       "status": "ok",
-      "last_success": "2026-12-04T10:25:23.162052+00:00",
+      "last_success": "2026-12-04T10:55:20.528201+00:00",
       "consecutive_failures": 0
     },
     "usdt": {
       "status": "ok",
-      "last_success": "2026-12-04T10:25:23.368629+00:00",
+      "last_success": "2026-12-04T10:55:20.845819+00:00",
       "consecutive_failures": 0,
       "last_failure": "2026-11-08T18:59:13.274254+00:00"
     },
     "gold": {
       "status": "ok",
-      "last_success": "2026-12-04T10:25:24.901617+00:00",
+      "last_success": "2026-12-04T10:55:22.239349+00:00",
       "consecutive_failures": 0
     }
   },
   "run": {
-    "time": "2026-12-04T19:25:21.687581+09:00",
+    "time": "2026-12-04T19:55:19.772435+09:00",
     "status": "ok",
     "failed_sources": [],
     "failed_alerts": 0,
     "timing_version": 1,
-    "started_at": "2026-12-04T10:25:21.687581+00:00",
-    "finished_at": "2026-12-04T10:25:24.901651+00:00",
-    "duration_seconds": 3.2140618130000007,
+    "started_at": "2026-12-04T10:55:19.772435+00:00",
+    "finished_at": "2026-12-04T10:55:22.923297+00:00",
+    "duration_seconds": 3.150859951000001,
     "run_mode": "schedule",
-    "observed_interval_seconds": 1795.842233,
+    "observed_interval_seconds": 1798.084854,
     "schedule_delay_seconds": null,
     "issues": [],
     "price_evidence": {
       "fx": {
-        "value": 1323.5,
+        "value": 1323.3,
         "source": "naver_fx",
-        "fetched_at": "2026-12-04T10:25:23.161199+00:00",
+        "fetched_at": "2026-12-04T10:55:20.527389+00:00",
         "source_time": null,
         "source_date": null,
         "time_precision": "unknown",
@@ -127,8 +136,8 @@
       "usdt": {
         "value": 1363.0,
         "source": "upbit",
-        "fetched_at": "2026-12-04T10:25:23.367673+00:00",
-        "source_time": "2026-12-04T10:25:17+00:00",
+        "fetched_at": "2026-12-04T10:55:20.844885+00:00",
+        "source_time": "2026-12-04T10:55:15+00:00",
         "source_date": null,
         "time_precision": "instant",
         "time_resolution": "second",
@@ -137,7 +146,7 @@
       "krx_gold": {
         "value": 155090.0,
         "source": "naver_krx_api",
-        "fetched_at": "2026-12-04T10:25:24.364267+00:00",
+        "fetched_at": "2026-12-04T10:55:21.648896+00:00",
         "source_time": null,
         "source_date": null,
         "time_precision": "unknown",
@@ -145,9 +154,9 @@
         "time_issue": "unverified_time_contract"
       },
       "international_gold": {
-        "value": 3643.6800000000003,
+        "value": 3646.2799999999997,
         "source": "swissquote",
-        "fetched_at": "2026-12-04T10:25:24.900731+00:00",
+        "fetched_at": "2026-12-04T10:55:22.238419+00:00",
         "source_time": null,
         "source_date": null,
         "time_precision": "unknown",
@@ -158,7 +167,7 @@
     "finished_scope": "collection_and_delivery"
   },
   "scheduled_start": {
-    "started_at": "2026-12-04T10:25:21.687581+00:00",
-    "run_id": "47315720506"
+    "started_at": "2026-12-04T10:55:19.772435+00:00",
+    "run_id": "47320375252"
   }
 }
