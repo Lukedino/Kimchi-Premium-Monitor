@@ -44,12 +44,24 @@ GOLD_PRICE_MAX_USD = 10_000
 # high 방향: 기존과 동일 (GOLD_KIMP_HIGH 초과 시 알림)
 GOLD_KIMP_STEP = 1.0  # 단계 간격 (1%p 단위)
 
+# ─── 금 김프 거래 가능 판정 (2026-12-07) ─────────────────
+# KRX 금시장은 평일 09:00~15:30 만 열린다. 장 밖에서는 국내 금이 마지막 체결가에 멈추고
+# 국제 금만 움직여 김프가 가짜로 출렁인다 — 12-04(금) 마감 뒤 국제 금 +4% 로 주말 내내
+# −3~−4% 알림이 나갔고, 12-07(월) 09:00 개장 직후 국내 금 +4.3% 로 김프는 +0.1% 였다.
+# 장 밖·국제 시세 정지 중에는 단계 알림을 보내지 않고 상태도 건드리지 않는다.
+KRX_GOLD_OPEN = (9, 0)
+KRX_GOLD_CLOSE = (15, 30)
+INTL_GOLD_MAX_AGE_MIN = 30      # Swissquote 호가가 이보다 오래되면 국제 시세 정지(주말·휴장)로 본다
+GOLD_KIMP_SUSPECT = -8.0        # 장중 실시간인데도 이보다 낮으면 가격 오류 의심 — 매수 신호로 쓰지 않는다
+GOLD_HOLD_NOTICE_RUNS = 4       # 평일 장중에 보류가 이만큼(30분 간격 = 2시간) 이어지면 판정 이상으로 1회 통지
+
 # ─── 환경변수 ───────────────────────────────────────────
 # Importing this module does not read credentials or load network clients.
 TELEGRAM_BOT_TOKEN = ""
 TELEGRAM_CHAT_ID = ""
 USDT_KIMP_LOW = GOLD_KIMP_LOW = 0.0
 USDT_KIMP_HIGH = GOLD_KIMP_HIGH = 10.0
+GOLD_KIMP_BUY = -2.0  # 장중·실시간 확인된 김프가 이 이하면 "즉시 진입 구간"으로 강조
 SOURCE_FAILURE_ALERT_AFTER = 3
 
 
@@ -71,11 +83,17 @@ def configure(environ):
         for name, default in (
             ("USDT_KIMP_LOW", "0"), ("USDT_KIMP_HIGH", "10"),
             ("GOLD_KIMP_LOW", "0"), ("GOLD_KIMP_HIGH", "10"),
+            ("GOLD_KIMP_BUY", "-2"),
         )
     }
     for asset in ("USDT", "GOLD"):
         if values[f"{asset}_KIMP_LOW"] >= values[f"{asset}_KIMP_HIGH"]:
             raise ValueError(f"{asset}: LOW must be less than HIGH")
+    # 즉시 진입선은 알림 시작선(LOW)보다 높을 수 없다 — 운영 변수 LOW 를 더 낮게 잡아 둔 경우
+    # 봇 전체를 멈추지 않도록 LOW 로 맞춘다. 오류 의심선 이하만 설정 오류로 거부한다.
+    values["GOLD_KIMP_BUY"] = min(values["GOLD_KIMP_BUY"], values["GOLD_KIMP_LOW"])
+    if values["GOLD_KIMP_BUY"] <= GOLD_KIMP_SUSPECT:
+        raise ValueError("GOLD_KIMP_BUY must be above the suspect floor")
     globals().update(values)
     globals()["TELEGRAM_BOT_TOKEN"] = environ.get("TELEGRAM_BOT_TOKEN") or ""
     globals()["TELEGRAM_CHAT_ID"] = environ.get("TELEGRAM_CHAT_ID") or ""
@@ -738,7 +756,8 @@ def get_usd_krw_rate(*, with_evidence=False, clock=_utc_now):
     )
 
 
-def get_krx_gold_price_per_gram(*, with_evidence=False, clock=_utc_now):
+def get_krx_gold_price_per_gram(*, with_evidence=False, clock=_utc_now, info=None):
+    """info(dict) 를 주면 장 상태 근거(source·market_status·traded_at)를 채운다."""
     headers = {
         "User-Agent": (
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -755,6 +774,9 @@ def get_krx_gold_price_per_gram(*, with_evidence=False, clock=_utc_now):
         received_at = clock()
         price = valid_number(data["closePrice"].replace(",", ""), "KRX KRW/g", positive=True)
         print(f"  [KRX Gold] 국내 금현물 = {price:,.0f} 원/g  (네이버 API)")
+        if info is not None:
+            info.update(source="naver_krx_api", market_status=data.get("marketStatus"),
+                        traded_at=data.get("localTradedAt"))
         return _price_evidence(price, "naver_krx_api", enabled=with_evidence, received_at=received_at, response=data)
     except Exception as e:
         print(f"  [KRX Gold] 네이버 API 실패: {type(e).__name__}")
@@ -770,6 +792,8 @@ def get_krx_gold_price_per_gram(*, with_evidence=False, clock=_utc_now):
             if match:
                 price = valid_number(match.group(1).replace(",", ""), "KRX KRW/g", positive=True)
                 print(f"  [KRX Gold] 국내 금현물 = {price:,.0f} 원/g  (데스크톱 파싱)")
+                if info is not None:
+                    info.update(source="naver_krx_html", market_status=None, traded_at=None)
                 return _price_evidence(price, "naver_krx_html", enabled=with_evidence, received_at=received_at)
     except Exception as e:
         print(f"  [KRX Gold] 데스크톱 파싱 실패: {type(e).__name__}")
@@ -777,7 +801,8 @@ def get_krx_gold_price_per_gram(*, with_evidence=False, clock=_utc_now):
     raise RuntimeError("KRX 금현물 가격을 파싱할 수 없습니다.")
 
 
-def get_international_gold_usd_per_oz(*, with_evidence=False, clock=_utc_now):
+def get_international_gold_usd_per_oz(*, with_evidence=False, clock=_utc_now, info=None):
+    """info(dict) 를 주면 시세 시각 근거(source·quote_ts_ms)를 채운다."""
     try:
         url  = "https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/XAU/USD"
         resp = _requests().get(url, timeout=10)
@@ -798,6 +823,8 @@ def get_international_gold_usd_per_oz(*, with_evidence=False, clock=_utc_now):
             )
 
         print(f"  [Swissquote] XAU/USD = ${spot:,.2f}/oz  (bid ${bid:,.2f} / ask ${ask:,.2f})")
+        if info is not None:
+            info.update(source="swissquote", quote_ts_ms=data[0].get("ts"))
         return _price_evidence(spot, "swissquote", enabled=with_evidence, received_at=received_at, response=data)
     except Exception as e:
         print(f"  [Swissquote] 실패: {type(e).__name__}")
@@ -828,6 +855,8 @@ def get_international_gold_usd_per_oz(*, with_evidence=False, clock=_utc_now):
             raise ValueError(f"비정상 금값 감지: ${price:,.2f}/oz")
 
         print(f"  [Yahoo] 국제 금 선물 = ${price:,.2f}/oz")
+        if info is not None:
+            info.update(source=source, quote_ts_ms=None)
         return _price_evidence(price, source, enabled=with_evidence, received_at=received_at,
                                history_index=history_index)
     except Exception as e:
@@ -865,6 +894,97 @@ def calc_gold_kimp(
     intl_gold_krw_g = valid_number(intl_gold_krw_g, "international gold KRW/g", positive=True)
     kimp = ((krx_gold_krw_g - intl_gold_krw_g) / intl_gold_krw_g) * 100
     return valid_number(kimp, "gold premium"), intl_gold_krw_g
+
+
+def _parse_iso(value):
+    try:
+        stamp = datetime.fromisoformat(str(value))
+    except (TypeError, ValueError):
+        return None
+    return stamp if stamp.tzinfo is not None else None
+
+
+def gold_market_check(krx_info: dict, intl_info: dict, now: datetime) -> dict:
+    """금 김프가 '지금 실제로 거래 가능한 값'인지 판정 (순수).
+
+    반환:
+      krx: 'open' | 'closed' | 'unknown'   — unknown 은 근거가 없을 때(옛 동작 유지)
+      krx_confirmed: 네이버 marketStatus 로 장중이 확인됐는지
+      krx_traded_at: 국내 금 마지막 체결 시각(datetime 또는 None)
+      intl: 'fresh' | 'stale' | 'unknown', intl_age_min
+      tradeable: 단계 알림을 보내도 되는지 (장 마감·국제 시세 정지면 False)
+      buy_ready: '즉시 진입' 강조까지 허용되는지 (장중·실시간이 둘 다 확인됐을 때만)
+    """
+    krx_info, intl_info = krx_info or {}, intl_info or {}
+    local = now.astimezone(KST)
+    traded_at = _parse_iso(krx_info.get("traded_at"))
+    status = str(krx_info.get("market_status") or "").upper()
+    in_hours = (local.weekday() < 5 and KRX_GOLD_OPEN <= (local.hour, local.minute) < KRX_GOLD_CLOSE)
+    traded_today = traded_at is not None and traded_at.astimezone(KST).date() == local.date()
+    trade_age_min = (now - traded_at).total_seconds() / 60 if traded_at is not None else None
+    trade_recent = traded_today and -5 <= trade_age_min <= INTL_GOLD_MAX_AGE_MIN
+    if status == "OPEN":
+        # 개장 직후 첫 체결 전에는 상태만 OPEN 이고 가격은 직전 거래일 것이다 — 그 가격은 마감 가격과 같다
+        krx = "closed" if traded_at is not None and not traded_today else "open"
+    elif status == "CLOSE":
+        # 모순 가드: 장중 시각에 오늘 최근 체결이 있는데 CLOSE 면 상태 필드를 믿지 않는다(알림은 내되 진입 표시는 안 함)
+        krx = "unknown" if in_hours and trade_recent else "closed"
+    elif krx_info.get("source"):
+        # 실제 조회했지만 장 상태가 없음(HTML 폴백): 장 밖은 확실히 마감, 장중 시각은 휴장일일 수 있어 미확인
+        krx = "unknown" if in_hours else "closed"
+    else:
+        krx = "unknown"
+
+    ts_ms = intl_info.get("quote_ts_ms")
+    age_min = None
+    # Swissquote ts 는 밀리초(13자리). 다른 단위·미래 시각이면 근거로 쓰지 않는다.
+    if (isinstance(ts_ms, (int, float)) and not isinstance(ts_ms, bool)
+            and math.isfinite(ts_ms) and 1e12 <= ts_ms < 1e13):
+        age = (now.timestamp() * 1000 - ts_ms) / 60000
+        age_min = age if age >= -5 else None
+    if age_min is None:
+        intl = "unknown"
+    else:
+        intl = "stale" if age_min > INTL_GOLD_MAX_AGE_MIN else "fresh"
+
+    return {
+        "krx": krx,
+        "krx_confirmed": status == "OPEN",
+        "krx_traded_at": traded_at,
+        "in_hours": in_hours,
+        "intl": intl,
+        "intl_age_min": age_min,
+        "tradeable": krx != "closed" and intl != "stale",
+        # 즉시 진입은 장 상태 OPEN·장중 시각·오늘 30분 내 체결·국제 실시간이 모두 확인될 때만
+        "buy_ready": (krx == "open" and status == "OPEN" and in_hours and trade_recent
+                      and intl == "fresh"),
+    }
+
+
+def gold_signal(kimp: float, check: dict) -> str:
+    """'buy'(즉시 진입) | 'suspect'(가격 오류 의심) | 'watch'(낮음·관찰) | '' (해당 없음)."""
+    if kimp > GOLD_KIMP_LOW:
+        return ""
+    if not check.get("buy_ready"):
+        return "watch"
+    if kimp <= GOLD_KIMP_SUSPECT:
+        return "suspect"
+    return "buy" if kimp <= GOLD_KIMP_BUY else "watch"
+
+
+def _gold_data_time_lines(check: dict, now: datetime) -> list:
+    """메시지에 넣는 '언제 가격인지' 두 줄."""
+    traded = check.get("krx_traded_at")
+    krx_state = {"open": "장중", "closed": "장 마감", "unknown": "장 상태 확인 불가"}[check.get("krx", "unknown")]
+    krx_line = f"국내 금 시각: {fmt_kst(traded, ref=now)} 체결 · {krx_state}" if traded else f"국내 금 시각: {krx_state}"
+    age = check.get("intl_age_min")
+    if age is None:
+        intl_line = "국제 금 시각: 확인 불가"
+    elif check.get("intl") == "stale":
+        intl_line = f"국제 금 시각: {age / 60:.1f}시간 전 호가 · 시세 정지(휴장)"
+    else:
+        intl_line = f"국제 금 시각: {max(age, 0):.0f}분 전 호가 · 실시간"
+    return [krx_line, intl_line]
 
 
 # ═══════════════════════════════════════════════════════
@@ -1064,9 +1184,24 @@ def format_usdt_alert(direction: str, kimp: float, reason: str, upbit_usdt: floa
 
 def format_gold_alert(direction: str, kimp: float, reason: str, krx_gold: float,
                       intl_gold_krw_g: float, intl_gold_oz: float, usd_krw: float,
-                      driver_analysis: str, now: datetime) -> str:
-    if direction == "low":
+                      driver_analysis: str, now: datetime, check: dict = None) -> str:
+    check = check or {}
+    signal = gold_signal(kimp, check) if direction == "low" else ""
+    action = []
+    if signal == "buy":
+        head = "🚨 <b>[김프] 금 즉시 진입 구간</b>"
+        basis = f"장중 실시간 · 기준 {fmt_pct_line(GOLD_KIMP_BUY)} 이하"
+        action = [f"👉 <b>즉시 진입 검토</b> — 국내 금이 국제 금보다 {abs(kimp):.2f}% 싸게 거래 중 (장중 실시간 확인)"]
+    elif signal == "suspect":
+        head = "⚠️ <b>[김프] 금 김프 이상치 — 가격 오류 의심</b>"
+        basis = f"{fmt_pct_line(GOLD_KIMP_SUSPECT)} 이하는 비정상"
+        action = ["👉 매수 신호로 쓰지 마세요 — 증권사 앱에서 KRX 금 호가를 직접 확인하세요"]
+    elif direction == "low":
         head, basis = "🟢 <b>[김프] 금 김프 낮음</b>", f"기준 {fmt_pct_line(GOLD_KIMP_LOW)} 이하"
+        if kimp <= GOLD_KIMP_BUY and not check.get("buy_ready"):
+            action = ["ℹ️ 장중 실시간 확인이 안 돼 진입 신호로 표시하지 않았습니다"]
+        elif kimp > GOLD_KIMP_BUY:
+            action = [f"관찰 구간 — 즉시 진입 기준은 {fmt_pct_line(GOLD_KIMP_BUY)} 이하"]
     else:
         head, basis = "🟡 <b>[김프] 금 김프 높음</b>", f"기준 {fmt_pct_line(GOLD_KIMP_HIGH)} 이상"
     return "\n".join([
@@ -1075,23 +1210,49 @@ def format_gold_alert(direction: str, kimp: float, reason: str, krx_gold: float,
         "",
         f"김프: <b>{kimp:+.2f}%</b>",
         esc(reason),
+        *action,
         "",
         f"국내 금: {krx_gold:,.0f}원/g",
         f"국제 금: {intl_gold_krw_g:,.0f}원/g · ${intl_gold_oz:,.2f}/oz",
         f"원/달러: {usd_krw:,.2f}원",
+        *_gold_data_time_lines(check, now),
         "",
         _driver_block(driver_analysis),
     ])
 
 
+def format_gold_hold_notice(check: dict, count: int, now: datetime) -> str:
+    """평일 장중에 금 알림 보류가 길게 이어질 때 1회 — 장 상태 판정이 틀렸을 가능성."""
+    why = "KRX 장 마감으로 판정" if check.get("krx") == "closed" else "국제 금 시세 정지로 판정"
+    return "\n".join([
+        "⚠️ <b>[김프] 금 알림 보류 중</b>",
+        f"{fmt_kst(now)} · 장중 {count}회 연속",
+        "",
+        f"{why}되어 금 김프 알림을 보내지 않고 있습니다.",
+        *_gold_data_time_lines(check, now),
+        "",
+        "👉 오늘이 KRX 휴장일이면 무시하세요. 아니면 장 상태 판정이 틀렸을 수 있으니 증권사 앱에서 금 시세를 직접 확인하세요.",
+    ])
+
+
 def format_manual_report(*, usdt_kimp, upbit_usdt, gold_kimp, krx_gold, intl_gold_krw_g,
-                         intl_gold_oz, usd_krw, driver_analysis, now) -> str:
+                         intl_gold_oz, usd_krw, driver_analysis, now, gold_check=None) -> str:
     def pct(value):
         return f"<b>{value:+.2f}%</b>" if value is not None else "조회 실패"
 
+    gold_note = ""
+    if gold_kimp is not None and gold_check:
+        if not gold_check.get("tradeable"):
+            gold_note = "\n⚠️ 장 마감·시세 정지 가격 기준 — 실제로 살 수 있는 김프가 아닙니다(참고용)"
+        elif gold_signal(gold_kimp, gold_check) == "buy":
+            gold_note = "\n🚨 <b>즉시 진입 구간</b> — 장중 실시간 확인"
+        elif gold_signal(gold_kimp, gold_check) == "suspect":
+            gold_note = "\n⚠️ 가격 오류 의심 — KRX 금 호가 직접 확인"
+        elif gold_kimp <= GOLD_KIMP_BUY:
+            gold_note = "\nℹ️ 장중 실시간 확인이 안 돼 진입 신호로 표시하지 않았습니다"
     parts = [
         f"📊 <b>[김프] 현황 리포트</b>\n{fmt_kst(now)} · 수동 조회",
-        f"테더 김프: {pct(usdt_kimp)}\n금 김프: {pct(gold_kimp)}",
+        f"테더 김프: {pct(usdt_kimp)}\n금 김프: {pct(gold_kimp)}{gold_note}",
     ]
     if usdt_kimp is not None and upbit_usdt is not None:
         parts.append("\n".join([
@@ -1107,7 +1268,8 @@ def format_manual_report(*, usdt_kimp, upbit_usdt, gold_kimp, krx_gold, intl_gol
             f"국제 금: {intl_gold_krw_g:,.0f}원/g · ${intl_gold_oz:,.2f}/oz",
             f"원/달러: {usd_krw:,.2f}원",
             f"알림 기준: {fmt_pct_line(GOLD_KIMP_LOW)} 이하 · {fmt_pct_line(GOLD_KIMP_HIGH)} 이상",
-            f"단계 간격: {GOLD_KIMP_STEP:g}%p",
+            f"단계 간격: {GOLD_KIMP_STEP:g}%p · 즉시 진입 {fmt_pct_line(GOLD_KIMP_BUY)} 이하(장중 실시간)",
+            *(_gold_data_time_lines(gold_check, now) if gold_check else []),
         ]))
         if driver_analysis:
             parts.append(_driver_block(driver_analysis))
@@ -1289,10 +1451,15 @@ def _run_monitor(*, send_alerts=False, persist_state=False, publish=False,
     intl_gold_oz    = None
     intl_gold_krw_g = None
     driver_analysis = None
+    gold_check      = None
     try:
-        krx_gold = observed_price(get_krx_gold_price_per_gram, "KRX KRW/g", "krx_gold")
-        intl_gold_oz = valid_gold_price(observed_price(get_international_gold_usd_per_oz,
-                                                      "gold USD/oz", "international_gold"))
+        krx_info, intl_info = {}, {}
+        krx_gold = observed_price(
+            lambda **kw: get_krx_gold_price_per_gram(info=krx_info, **kw), "KRX KRW/g", "krx_gold")
+        intl_gold_oz = valid_gold_price(observed_price(
+            lambda **kw: get_international_gold_usd_per_oz(info=intl_info, **kw),
+            "gold USD/oz", "international_gold"))
+        gold_check = gold_market_check(krx_info, intl_info, now)
         gold_kimp, intl_gold_krw_g = calc_gold_kimp(krx_gold, intl_gold_oz, usd_krw)
 
         print(f"  ▶ 금 김프 = {gold_kimp:+.2f}%")
@@ -1305,15 +1472,40 @@ def _run_monitor(*, send_alerts=False, persist_state=False, publish=False,
         )
         print(f"  {driver_analysis}")
 
+        # ── 장 마감·국제 시세 정지: 실제 거래 가능한 김프가 아니므로 알림·상태 모두 보류 ──
+        hold = state.get("gold_hold") if isinstance(state.get("gold_hold"), dict) else {}
+        if not gold_check["tradeable"] and gold_check["in_hours"]:
+            count = int(hold.get("count", 0)) + 1
+            notified = bool(hold.get("notified"))
+            if count >= GOLD_HOLD_NOTICE_RUNS and not notified:
+                alerts.append((format_gold_hold_notice(gold_check, count, now), None, None, None, None))
+                notified = True
+            state["gold_hold"] = {"count": count, "notified": notified}
+        else:
+            state.pop("gold_hold", None)
+
+        if not gold_check["tradeable"]:
+            why = "KRX 장 마감" if gold_check["krx"] == "closed" else "국제 금 시세 정지"
+            print(f"  [보류] {why} — 국내·국제 가격 시점이 달라 단계 알림을 보내지 않음(상태 유지)")
+
         # ── 하락 방향 알림 (단계별) ──
-        if gold_kimp <= GOLD_KIMP_LOW:
+        elif gold_kimp <= GOLD_KIMP_LOW:
             send_it, reason, step_level = should_alert_gold_step(
                 state, "gold_low", gold_kimp, "low", now
             )
+            signal = gold_signal(gold_kimp, gold_check)
+            session = now.astimezone(KST).date().isoformat()
+            prev_low = state.get("last_alert", {}).get("gold_low") or {}
+            if (not send_it and signal == "buy"
+                    and (prev_low.get("signal") != "buy" or prev_low.get("session") != session)):
+                # 단계가 그대로여도 '즉시 진입'으로 올라섰거나 새 거래일이면 한 번 더 알린다
+                send_it = True
+                reason = (f"단계: {step_level} 유지 · "
+                          + ("새 거래일 재확인" if prev_low.get("signal") == "buy" else "즉시 진입 조건 확인"))
             if send_it:
                 alert_msg = format_gold_alert(
                     "low", gold_kimp, reason, krx_gold, intl_gold_krw_g,
-                    intl_gold_oz, usd_krw, driver_analysis, now,
+                    intl_gold_oz, usd_krw, driver_analysis, now, check=gold_check,
                 )
                 alerts.append((
                     alert_msg, "gold_low", gold_kimp, step_level,
@@ -1321,6 +1513,8 @@ def _run_monitor(*, send_alerts=False, persist_state=False, publish=False,
                         "usd_krw": usd_krw,
                         "intl_gold_usd_oz": intl_gold_oz,
                         "krx_gold_krw_g": krx_gold,
+                        "signal": signal,
+                        "session": session,
                     }
                 ))
             state.get("last_alert", {}).pop("gold_high", None)
@@ -1333,7 +1527,7 @@ def _run_monitor(*, send_alerts=False, persist_state=False, publish=False,
             if send_it:
                 alert_msg = format_gold_alert(
                     "high", gold_kimp, reason, krx_gold, intl_gold_krw_g,
-                    intl_gold_oz, usd_krw, driver_analysis, now,
+                    intl_gold_oz, usd_krw, driver_analysis, now, check=gold_check,
                 )
                 alerts.append((
                     alert_msg, "gold_high", gold_kimp, step_level,
@@ -1357,7 +1551,7 @@ def _run_monitor(*, send_alerts=False, persist_state=False, publish=False,
 
     except Exception as e:
         gold_kimp = krx_gold = intl_gold_oz = intl_gold_krw_g = None
-        driver_analysis = None
+        driver_analysis = gold_check = None
         failed_sources.append("gold")
         record_source_result(state, "gold", clock(), e)
         print(f"  ⚠ 금 김프 계산 실패: {type(e).__name__}")
@@ -1376,8 +1570,8 @@ def _run_monitor(*, send_alerts=False, persist_state=False, publish=False,
     print(f"  조건  : 테더 ≤{USDT_KIMP_LOW}% 또는 ≥{USDT_KIMP_HIGH}%")
     print(f"          금   ≤{GOLD_KIMP_LOW}% 또는 ≥{GOLD_KIMP_HIGH}% (단계: {GOLD_KIMP_STEP}%p)")
 
-    # 금 김프 현재 단계 표시
-    if gold_kimp is not None:
+    # 금 김프 현재 단계 표시 (보류 중이면 '다음 알림' 안내가 오해를 부르므로 생략)
+    if gold_kimp is not None and (gold_check or {}).get("tradeable", True):
         if gold_kimp <= GOLD_KIMP_LOW:
             cur_level = _get_gold_step_level(gold_kimp, "low")
             next_trigger = GOLD_KIMP_LOW - ((cur_level + 1) * GOLD_KIMP_STEP)
@@ -1395,7 +1589,7 @@ def _run_monitor(*, send_alerts=False, persist_state=False, publish=False,
         report = format_manual_report(
             usdt_kimp=usdt_kimp, upbit_usdt=upbit_usdt, gold_kimp=gold_kimp,
             krx_gold=krx_gold, intl_gold_krw_g=intl_gold_krw_g, intl_gold_oz=intl_gold_oz,
-            usd_krw=usd_krw, driver_analysis=driver_analysis, now=now,
+            usd_krw=usd_krw, driver_analysis=driver_analysis, now=now, gold_check=gold_check,
         )
         alerts.append((report, None, None, None, None))
 

@@ -51,6 +51,7 @@ jobs:
           USDT_KIMP_HIGH: ${{ vars.USDT_KIMP_HIGH }}
           GOLD_KIMP_LOW: ${{ vars.GOLD_KIMP_LOW }}
           GOLD_KIMP_HIGH: ${{ vars.GOLD_KIMP_HIGH }}
+          GOLD_KIMP_BUY: ${{ vars.GOLD_KIMP_BUY }}
         run: python -B monitor.py --live
 
       - name: Publish saved state even after a collection or delivery failure
