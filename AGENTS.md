@@ -31,7 +31,7 @@
 ## 3. 실행 구조
 - **진입점**: `python monitor.py` → `main()`. 순서: `load_state()` → `get_usd_krw_rate()` → 테더 블록 → 금 블록 → `add_history()` → (수동 실행이면 현황 리포트) → `send_telegram()` → `save_state()`.
 - **트리거**: PA 디스패처(`run_mode=schedule` → `RUN_MODE=schedule`) 또는 수동(기본 `manual` → `RUN_MODE=workflow_dispatch`). 수동이면 알림 조건과 무관하게 현황 리포트를 1건 보낸다.
-- **환경변수**(이름만): 시크릿 `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` / 저장소 변수 `USDT_KIMP_LOW`, `USDT_KIMP_HIGH`, `GOLD_KIMP_LOW`, `GOLD_KIMP_HIGH`. 미설정 시 코드 기본값 LOW=0, HIGH=10. 실제 운영 값은 **미확인**(저장소 설정에 있음).
+- **환경변수**(이름만): 시크릿 `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` / 저장소 변수 `USDT_KIMP_LOW`, `USDT_KIMP_HIGH`, `GOLD_KIMP_LOW`, `GOLD_KIMP_HIGH`, `GOLD_KIMP_BUY`(즉시 진입선, 기본 -2). 미설정 시 코드 기본값 LOW=0, HIGH=10. 실제 운영 값은 **미확인**(저장소 설정에 있음).
 - **데이터 소스와 폴백**: 환율 = 네이버 → Yahoo(`KRW=X`) → er-api / 국내 금 = 네이버 API → 네이버 데스크톱 페이지 정규식 / 국제 금 = Swissquote → Yahoo(`GC=F`) / USDT = Upbit(폴백 없음).
 - **상태 저장**: `save_state()` 가 `state.json` 을 쓰고 `subprocess.run(["git", ...])` 로 `add` → `diff --cached --quiet` → `commit -m "update state [skip ci]"`(작성자 `kimp-bot`) → `push`.
 - **알림 규칙**: 테더는 `should_alert()` — 같은 방향에서 직전 알림값보다 **악화될 때만** 재알림. 금은 `should_alert_gold_step()` — 임계값에서 1%p(`GOLD_KIMP_STEP`) 단위 레벨이 **올라갈 때만** 알림. 정상 범위로 돌아오면 `last_alert` 의 해당 키를 지운다.

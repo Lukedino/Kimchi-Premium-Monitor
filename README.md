@@ -22,6 +22,8 @@ Python 3.11/3.12의 전용 가상 환경을 사용합니다. Windows는 `python 
 
 환경변수 `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`는 실제 발송에 필요합니다. `USDT_KIMP_LOW`, `USDT_KIMP_HIGH`, `GOLD_KIMP_LOW`, `GOLD_KIMP_HIGH`의 기본값은 각각 0, 10, 0, 10(%)입니다. 유한 숫자이며 LOW < HIGH여야 합니다. 잘못된 설정은 시세 조회 전에 종료 코드 1로 실패합니다. `RUN_MODE=workflow_dispatch`이면 조건 알림이 없는 경우 현황 리포트를 보냅니다.
 
+**금 김프 거래 가능 판정 (2026-12-07):** KRX 금시장은 평일 09:00~15:30 만 열립니다. 장 마감(네이버 `marketStatus=CLOSE`)이거나 국제 금 호가(Swissquote `ts`)가 30분보다 오래됐으면 국내·국제 가격 시점이 달라 실제로 살 수 있는 김프가 아니므로, 금 단계 알림을 보내지 않고 단계 상태도 건드리지 않습니다(이력은 기록). 장중·실시간이 둘 다 확인되고 김프가 `GOLD_KIMP_BUY`(기본 -2%, LOW 보다 높으면 LOW 로 맞춤) 이하면 `🚨 금 즉시 진입 구간`, -8% 이하면 `⚠️ 가격 오류 의심`으로 표시합니다. 모든 금 알림에 국내·국제 가격 시각을 적습니다.
+
 **실행 주기(2026-12-03 변경):** GHA `schedule` cron(15분)은 실제로 하루 2~4회만 배달돼 24시간 공백이 생겨 제거했습니다. 정시 실행은 Personal-Assistant 디스패처(`apps/orchestrator/config/gha-schedules.json` 의 `kimchi-monitor`, 30분 간격 — 매시 23·53분)가 `workflow_dispatch` 입력 `run_mode=schedule` 로 보냅니다. 워크플로가 이 경우 `RUN_MODE=schedule` 로 바꿔 넘기므로 현황 리포트 없이 예약 실행과 똑같이 동작하고 예약 기준 시각도 갱신합니다. 사람이 Actions 화면·`gh workflow run` 으로 실행하면 기본값 `manual` → 종전대로 현황 리포트를 받습니다. 주기를 바꾸려면 PA 설정의 cron 한 줄을 고칩니다. 원복은 워크플로에 `schedule:` cron 을 되살리고 PA 슬롯을 `enabled:false` 로 끄는 것을 함께 합니다. 둘 다 켜 두면 이중 실행되고, PA 감시가 다시 예약 누락을 추적합니다.
 
 ## 알림과 실패 처리
