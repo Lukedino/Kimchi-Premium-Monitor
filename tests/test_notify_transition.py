@@ -328,5 +328,37 @@ class EntryPointTests(unittest.TestCase):
         self.assertNotIn("${{", run_line[0])
 
 
+
+class RepositoryBindingTests(unittest.TestCase):
+    """조회 대상 저장소는 고정값이다. 다른 저장소(포크·이름 변경)에서 돌면 그 저장소의 토큰을
+    붙여 엉뚱한 실행 이력을 조회하지 않고 건너뛴다(2026-W50 보안 점검 낮음 notify_transition.py:30)."""
+
+    def setUp(self):
+        guard = patch.object(socket, "socket", side_effect=AssertionError("network forbidden"))
+        guard.start()
+        self.addCleanup(guard.stop)
+
+    def test_other_repository_skips_without_any_request(self):
+        for repo in ("someone/Kimchi-Premium-Monitor", "Lukedino/other", "lukedino/kimchi-premium-monitor-x"):
+            with self.subTest(repo=repo):
+                fake = FakeUrlopen(("success",))
+                line = nt.run(env("failure", "failure", GITHUB_REPOSITORY=repo, GH_API_TOKEN=FAKE_API_TOKEN),
+                              urlopen=fake, now=NOW)
+                self.assertEqual(line, "notify: skipped (repository mismatch)")
+                self.assertEqual(fake.history_calls, 0)
+                self.assertEqual(fake.sent, [])
+
+    def test_expected_repository_proceeds_case_insensitively(self):
+        for repo in (nt.EXPECTED_REPOSITORY, nt.EXPECTED_REPOSITORY.lower()):
+            with self.subTest(repo=repo):
+                fake = FakeUrlopen(("success",))
+                line = nt.run(env("failure", "failure", GITHUB_REPOSITORY=repo), urlopen=fake, now=NOW)
+                self.assertEqual(line, "notify: sent (failure)")
+
+    def test_runs_url_is_built_from_the_expected_repository(self):
+        self.assertTrue(nt.RUNS_URL.startswith(
+            f"https://api.github.com/repos/{nt.EXPECTED_REPOSITORY}/actions/workflows/"))
+
+
 if __name__ == "__main__":
     unittest.main()
