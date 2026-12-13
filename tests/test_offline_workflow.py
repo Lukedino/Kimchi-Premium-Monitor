@@ -12,9 +12,11 @@ import unittest
 
 WORKFLOW = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "offline-tests.yml"
 # 액션은 커밋 SHA 로 고정하고 버전은 주석으로 남긴다(2026-W50 보안 점검 S3).
-CHECKOUT_ACTION = "actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0"
-SETUP_PYTHON_ACTION = "actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0"
-ALLOWED_ACTIONS = {CHECKOUT_ACTION, SETUP_PYTHON_ACTION}
+# SHA 값 자체가 아니라 "메이저 버전 안의 40자리 SHA + 버전 주석" 형태를 고정해
+# Dependabot 마이너 갱신 PR 이 이 테스트에서 실패하지 않게 한다.
+CHECKOUT_ACTION_RE = r"actions/checkout@[0-9a-f]{40} # v4(?:\.\d+)*"
+SETUP_PYTHON_ACTION_RE = r"actions/setup-python@[0-9a-f]{40} # v5(?:\.\d+)*"
+ALLOWED_ACTION_PATTERNS = (CHECKOUT_ACTION_RE, SETUP_PYTHON_ACTION_RE)
 TEST_COMMAND = ["python", "-B", "-S", "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py", "-v"]
 
 
@@ -47,7 +49,7 @@ def run_commands(text):
 def checkout_step(text):
     lines = text.splitlines()
     for index, line in enumerate(lines):
-        match = re.match(r"^([ \t]*)(- )?uses:[ \t]*" + re.escape(CHECKOUT_ACTION) + r"[ \t]*$", line)
+        match = re.match(r"^([ \t]*)(- )?uses:[ \t]*" + CHECKOUT_ACTION_RE + r"[ \t]*$", line)
         if not match:
             continue
         indent = len(match[1]) + (2 if match[2] else 0)
@@ -79,7 +81,9 @@ def safety_violations(text):
     if re.search(r"^\s+[\w-]+:\s*['\"]?(?:write|write-all)['\"]?\s*$", text, re.MULTILINE):
         errors.add("write permission")
     actions = field_values(text, "uses")
-    if set(actions) != ALLOWED_ACTIONS or len(actions) != 2:
+    if len(actions) != 2 or sorted(
+        next((i for i, pin in enumerate(ALLOWED_ACTION_PATTERNS) if re.fullmatch(pin, a)), -1) for a in actions
+    ) != [0, 1]:
         errors.add("unreviewed action or reusable job")
     if field_values(checkout_step(text), "persist-credentials") != ["false"]:
         errors.add("checkout credentials retained")
