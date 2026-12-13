@@ -18,21 +18,26 @@ concurrency:
 
 jobs:
   monitor:
+    # workflow_dispatch 는 임의 브랜치에서도 실행할 수 있다. 텔레그램 Secret 과 쓰기 토큰을
+    # 받는 잡은 main 에서만 돈다(2026-W50 보안 점검 낮음 kimp-monitor.yml:32).
+    if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # 쓰기 권한은 state.json 게시에만 필요하다. 직전 실행 조회(Actions 읽기)는 notify 잡으로 옮겼다.
     permissions:
      contents: write
-     actions: read
-    
+    outputs:
+      monitor_outcome: ${{ steps.monitor.outcome }}
+
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
           ref: ${{ github.ref_name }}
 
       - name: Setup Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.11'
 
@@ -60,13 +65,34 @@ jobs:
           KIMCHI_PUBLISH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python -B -S monitor.py --publish-only
 
+  # 성공↔실패 전이 알림은 별도 잡에서 Actions 읽기 전용 토큰으로 돈다. 같은 잡에 두면
+  # 직전 실행 조회에 contents: write 토큰이 넘어간다(2026-W50 보안 점검 낮음 kimp-monitor.yml:24).
+  notify:
+    needs: monitor
+    if: ${{ always() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+     contents: read
+     actions: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.11'
+
       - name: Notify on transition
-        if: ${{ always() }}
         continue-on-error: true
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          MONITOR_OUTCOME: ${{ steps.monitor.outcome }}
-          JOB_STATUS: ${{ job.status }}
+          MONITOR_OUTCOME: ${{ needs.monitor.outputs.monitor_outcome }}
+          JOB_STATUS: ${{ needs.monitor.result }}
           GH_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: python -B -S monitor.py --notify-transition

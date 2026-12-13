@@ -24,7 +24,11 @@ def check_workflow(text):
     if re.search(r"secrets\s*\.|github\.token|\b(write|write-all)\b|^\s*(env|environment|services|container|continue-on-error|shell|defaults|working-directory):", text, re.M):
         return False
     actions = re.findall(r"^\s*(?:-\s*)?uses: (.+)$", text, re.M)
-    if actions != ["actions/checkout@v4", "actions/setup-python@v5"]:
+    # SHA 값 자체가 아니라 "메이저 버전 안의 40자리 SHA + 버전 주석" 형태를 고정한다.
+    # Dependabot 마이너 갱신 PR 이 이 테스트에서 실패하지 않게 하기 위함(2026-W50 S3).
+    pins = (r"actions/checkout@[0-9a-f]{40} # v4(?:\.\d+)*",
+            r"actions/setup-python@[0-9a-f]{40} # v5(?:\.\d+)*")
+    if len(actions) != 2 or not all(re.fullmatch(pin, action.strip()) for pin, action in zip(pins, actions)):
         return False
     if len(re.findall(r"persist-credentials: false", text)) != 1:
         return False

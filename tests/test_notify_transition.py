@@ -317,15 +317,54 @@ class EntryPointTests(unittest.TestCase):
     def test_workflow_step_contract(self):
         text = (ROOT / ".github/workflows/kimp-monitor.yml").read_text(encoding="utf-8")
         step = text.split("      - name: Notify on transition", 1)[1]
-        self.assertIn("if: ${{ always() }}", step)
+        # 전이 알림은 별도 잡에서 읽기 전용 토큰으로 돈다(2026-W50 보안 점검). 수집 잡의 결과는
+        # needs 로 받는다: 수집 스텝 결과는 잡 출력, 잡 상태는 needs.monitor.result.
+        job = text.split("\n  notify:\n", 1)[1]
+        self.assertIn("    needs: monitor\n", job)
+        self.assertIn("    if: ${{ always() && github.ref == 'refs/heads/main' }}\n", job)
+        self.assertIn("    permissions:\n     contents: read\n     actions: read\n\n", job)
+        self.assertNotIn("write", job)
+        self.assertIn("monitor_outcome: ${{ steps.monitor.outcome }}", text.split("\n  notify:\n", 1)[0])
         self.assertIn("continue-on-error: true", step)
-        self.assertIn("MONITOR_OUTCOME: ${{ steps.monitor.outcome }}", step)
-        self.assertIn("JOB_STATUS: ${{ job.status }}", step)
+        self.assertIn("MONITOR_OUTCOME: ${{ needs.monitor.outputs.monitor_outcome }}", step)
+        self.assertIn("JOB_STATUS: ${{ needs.monitor.result }}", step)
         self.assertIn("python -B -S monitor.py --notify-transition", step)
         self.assertIn("GH_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}", step)
         run_line = [line for line in step.splitlines() if line.strip().startswith("run:")]
         self.assertEqual(len(run_line), 1)
         self.assertNotIn("${{", run_line[0])
+
+
+
+class RepositoryBindingTests(unittest.TestCase):
+    """조회 대상 저장소는 고정값이다. 다른 저장소(포크·이름 변경)에서 돌면 그 저장소의 토큰을
+    붙여 엉뚱한 실행 이력을 조회하지 않고 건너뛴다(2026-W50 보안 점검 낮음 notify_transition.py:30)."""
+
+    def setUp(self):
+        guard = patch.object(socket, "socket", side_effect=AssertionError("network forbidden"))
+        guard.start()
+        self.addCleanup(guard.stop)
+
+    def test_other_repository_skips_without_any_request(self):
+        for repo in ("someone/Kimchi-Premium-Monitor", "Lukedino/other", "lukedino/kimchi-premium-monitor-x"):
+            with self.subTest(repo=repo):
+                fake = FakeUrlopen(("success",))
+                line = nt.run(env("failure", "failure", GITHUB_REPOSITORY=repo, GH_API_TOKEN=FAKE_API_TOKEN),
+                              urlopen=fake, now=NOW)
+                self.assertEqual(line, "notify: skipped (repository mismatch)")
+                self.assertEqual(fake.history_calls, 0)
+                self.assertEqual(fake.sent, [])
+
+    def test_expected_repository_proceeds_case_insensitively(self):
+        for repo in (nt.EXPECTED_REPOSITORY, nt.EXPECTED_REPOSITORY.lower()):
+            with self.subTest(repo=repo):
+                fake = FakeUrlopen(("success",))
+                line = nt.run(env("failure", "failure", GITHUB_REPOSITORY=repo), urlopen=fake, now=NOW)
+                self.assertEqual(line, "notify: sent (failure)")
+
+    def test_runs_url_is_built_from_the_expected_repository(self):
+        self.assertTrue(nt.RUNS_URL.startswith(
+            f"https://api.github.com/repos/{nt.EXPECTED_REPOSITORY}/actions/workflows/"))
 
 
 if __name__ == "__main__":

@@ -27,7 +27,10 @@ from datetime import datetime, timedelta, timezone
 KST = timezone(timedelta(hours=9))
 TIMEOUT_SECONDS = 10
 MAX_RESPONSE_BYTES = 1_000_000
-RUNS_URL = ("https://api.github.com/repos/Lukedino/Kimchi-Premium-Monitor/actions/workflows/"
+# 조회 대상은 이 저장소로 고정한다. GITHUB_REPOSITORY 가 다르면(포크·이름 변경) 그 저장소의 토큰을
+# 붙여 다른 저장소 이력을 조회하지 않고 건너뛴다(2026-W50 보안 점검 낮음).
+EXPECTED_REPOSITORY = "Lukedino/Kimchi-Premium-Monitor"
+RUNS_URL = (f"https://api.github.com/repos/{EXPECTED_REPOSITORY}/actions/workflows/"
             "kimp-monitor.yml/runs?status=completed&per_page=5")
 HEADER = "김프 모니터(자체 알림)"
 # GitHub run conclusion → 판정. 여기 없는 값(cancelled·skipped·neutral 등)은 건너뛴다.
@@ -142,6 +145,9 @@ def run(environ=None, *, urlopen=None, now=None):
         result, stage = current_result(environ.get("MONITOR_OUTCOME"), environ.get("JOB_STATUS"))
         if result in ("cancelled", "unknown"):
             return "notify: skipped (cancelled)" if result == "cancelled" else "notify: skipped (unknown outcome)"
+        repository = (environ.get("GITHUB_REPOSITORY") or "").strip()
+        if repository and repository.lower() != EXPECTED_REPOSITORY.lower():
+            return "notify: skipped (repository mismatch)"
         try:
             previous = previous_conclusion(environ.get("GITHUB_RUN_ID"), environ.get("GITHUB_REF_NAME"),
                                            urlopen=urlopen, api_token=environ.get("GH_API_TOKEN") or "")

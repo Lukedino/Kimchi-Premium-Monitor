@@ -54,6 +54,7 @@ KRX_GOLD_CLOSE = (15, 30)
 INTL_GOLD_MAX_AGE_MIN = 30      # Swissquote 호가가 이보다 오래되면 국제 시세 정지(주말·휴장)로 본다
 GOLD_KIMP_SUSPECT = -8.0        # 장중 실시간인데도 이보다 낮으면 가격 오류 의심 — 매수 신호로 쓰지 않는다
 GOLD_HOLD_NOTICE_RUNS = 4       # 평일 장중에 보류가 이만큼(30분 간격 = 2시간) 이어지면 판정 이상으로 1회 통지
+GOLD_HOLD_KEY = "gold_hold"      # 알림 목록에서 보류 통지를 표시하는 키(상태의 gold_hold.notified 를 전송 확인 뒤 갱신)
 
 # ─── 환경변수 ───────────────────────────────────────────
 # Importing this module does not read credentials or load network clients.
@@ -97,6 +98,12 @@ def configure(environ):
     globals().update(values)
     globals()["TELEGRAM_BOT_TOKEN"] = environ.get("TELEGRAM_BOT_TOKEN") or ""
     globals()["TELEGRAM_CHAT_ID"] = environ.get("TELEGRAM_CHAT_ID") or ""
+
+
+def _public_log() -> bool:
+    """GitHub Actions 실행 로그는 공개 저장소라 누구나 본다. 운영 변수로 넣은 알림 임계값은
+    여기에 싣지 않는다(2026-W50 보안 점검 낮음). 로컬·--dry-run 출력은 그대로다."""
+    return os.environ.get("GITHUB_ACTIONS", "").lower() == "true"
 
 
 def _requests():
@@ -147,6 +154,12 @@ def validate_state(state: dict):
             raise ValueError("invalid alert entry")
         if "step_level" in entry and (type(entry["step_level"]) is not int or entry["step_level"] < 0):
             raise ValueError("invalid alert step level")
+    if "gold_hold" in state:
+        hold = state["gold_hold"]
+        if (not isinstance(hold, dict) or set(hold) != {"count", "notified"}
+                or type(hold["count"]) is not int or hold["count"] < 0
+                or type(hold["notified"]) is not bool):
+            raise ValueError("invalid gold hold counter")
     health = state.get("health", {})
     if not isinstance(health, dict):
         raise ValueError("health must be an object")
@@ -1464,7 +1477,8 @@ def _run_monitor(*, send_alerts=False, persist_state=False, publish=False,
 
         print(f"  ▶ 금 김프 = {gold_kimp:+.2f}%")
         print(f"    국내: {krx_gold:,.0f}원/g  |  국제: {intl_gold_krw_g:,.0f}원/g")
-        print(f"    단계 기준: {GOLD_KIMP_LOW}% 이하 진입 시, {GOLD_KIMP_STEP}%p 간격 알림")
+        if not _public_log():
+            print(f"    단계 기준: {GOLD_KIMP_LOW}% 이하 진입 시, {GOLD_KIMP_STEP}%p 간격 알림")
 
         # 원인 분석 (알림 여부와 무관하게 항상 수행)
         driver_analysis = analyze_gold_kimp_driver(
@@ -1478,8 +1492,8 @@ def _run_monitor(*, send_alerts=False, persist_state=False, publish=False,
             count = int(hold.get("count", 0)) + 1
             notified = bool(hold.get("notified"))
             if count >= GOLD_HOLD_NOTICE_RUNS and not notified:
-                alerts.append((format_gold_hold_notice(gold_check, count, now), None, None, None, None))
-                notified = True
+                # notified 는 전송이 확인된 뒤에만 True 로 바꾼다(아래 알림 전송 단계).
+                alerts.append((format_gold_hold_notice(gold_check, count, now), GOLD_HOLD_KEY, None, None, None))
             state["gold_hold"] = {"count": count, "notified": notified}
         else:
             state.pop("gold_hold", None)
@@ -1567,11 +1581,16 @@ def _run_monitor(*, send_alerts=False, persist_state=False, publish=False,
     usdt_str = f"{usdt_kimp:+.2f}%" if usdt_kimp is not None else "N/A"
     gold_str = f"{gold_kimp:+.2f}%" if gold_kimp is not None else "N/A"
     print(f"  요약  : 테더 김프 = {usdt_str}  |  금 김프 = {gold_str}")
-    print(f"  조건  : 테더 ≤{USDT_KIMP_LOW}% 또는 ≥{USDT_KIMP_HIGH}%")
-    print(f"          금   ≤{GOLD_KIMP_LOW}% 또는 ≥{GOLD_KIMP_HIGH}% (단계: {GOLD_KIMP_STEP}%p)")
+    public_log = _public_log()
+    if public_log:
+        print("  조건  : 공개 로그에서는 생략(저장소 변수)")
+    else:
+        print(f"  조건  : 테더 ≤{USDT_KIMP_LOW}% 또는 ≥{USDT_KIMP_HIGH}%")
+        print(f"          금   ≤{GOLD_KIMP_LOW}% 또는 ≥{GOLD_KIMP_HIGH}% (단계: {GOLD_KIMP_STEP}%p)")
 
-    # 금 김프 현재 단계 표시 (보류 중이면 '다음 알림' 안내가 오해를 부르므로 생략)
-    if gold_kimp is not None and (gold_check or {}).get("tradeable", True):
+    # 금 김프 현재 단계 표시 (보류 중이면 '다음 알림' 안내가 오해를 부르므로 생략).
+    # '다음 알림' 값은 임계값에서 계산되므로 공개 로그에서는 생략한다.
+    if not public_log and gold_kimp is not None and (gold_check or {}).get("tradeable", True):
         if gold_kimp <= GOLD_KIMP_LOW:
             cur_level = _get_gold_step_level(gold_kimp, "low")
             next_trigger = GOLD_KIMP_LOW - ((cur_level + 1) * GOLD_KIMP_STEP)
@@ -1602,7 +1621,9 @@ def _run_monitor(*, send_alerts=False, persist_state=False, publish=False,
                 print(f"  [Dry run] 알림 후보: {key or 'manual_report'}")
                 continue
             if send_telegram(msg):
-                if key is not None:
+                if key == GOLD_HOLD_KEY:
+                    state["gold_hold"]["notified"] = True
+                elif key is not None:
                     update_alert_state(state, key, value, now, step_level=step_level, extra=extra)
             else:
                 failed_alerts += 1
