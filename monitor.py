@@ -100,6 +100,12 @@ def configure(environ):
     globals()["TELEGRAM_CHAT_ID"] = environ.get("TELEGRAM_CHAT_ID") or ""
 
 
+def _public_log() -> bool:
+    """GitHub Actions 실행 로그는 공개 저장소라 누구나 본다. 운영 변수로 넣은 알림 임계값은
+    여기에 싣지 않는다(2026-W50 보안 점검 낮음). 로컬·--dry-run 출력은 그대로다."""
+    return os.environ.get("GITHUB_ACTIONS", "").lower() == "true"
+
+
 def _requests():
     import requests
     return requests
@@ -1471,7 +1477,8 @@ def _run_monitor(*, send_alerts=False, persist_state=False, publish=False,
 
         print(f"  ▶ 금 김프 = {gold_kimp:+.2f}%")
         print(f"    국내: {krx_gold:,.0f}원/g  |  국제: {intl_gold_krw_g:,.0f}원/g")
-        print(f"    단계 기준: {GOLD_KIMP_LOW}% 이하 진입 시, {GOLD_KIMP_STEP}%p 간격 알림")
+        if not _public_log():
+            print(f"    단계 기준: {GOLD_KIMP_LOW}% 이하 진입 시, {GOLD_KIMP_STEP}%p 간격 알림")
 
         # 원인 분석 (알림 여부와 무관하게 항상 수행)
         driver_analysis = analyze_gold_kimp_driver(
@@ -1574,11 +1581,16 @@ def _run_monitor(*, send_alerts=False, persist_state=False, publish=False,
     usdt_str = f"{usdt_kimp:+.2f}%" if usdt_kimp is not None else "N/A"
     gold_str = f"{gold_kimp:+.2f}%" if gold_kimp is not None else "N/A"
     print(f"  요약  : 테더 김프 = {usdt_str}  |  금 김프 = {gold_str}")
-    print(f"  조건  : 테더 ≤{USDT_KIMP_LOW}% 또는 ≥{USDT_KIMP_HIGH}%")
-    print(f"          금   ≤{GOLD_KIMP_LOW}% 또는 ≥{GOLD_KIMP_HIGH}% (단계: {GOLD_KIMP_STEP}%p)")
+    public_log = _public_log()
+    if public_log:
+        print("  조건  : 공개 로그에서는 생략(저장소 변수)")
+    else:
+        print(f"  조건  : 테더 ≤{USDT_KIMP_LOW}% 또는 ≥{USDT_KIMP_HIGH}%")
+        print(f"          금   ≤{GOLD_KIMP_LOW}% 또는 ≥{GOLD_KIMP_HIGH}% (단계: {GOLD_KIMP_STEP}%p)")
 
-    # 금 김프 현재 단계 표시 (보류 중이면 '다음 알림' 안내가 오해를 부르므로 생략)
-    if gold_kimp is not None and (gold_check or {}).get("tradeable", True):
+    # 금 김프 현재 단계 표시 (보류 중이면 '다음 알림' 안내가 오해를 부르므로 생략).
+    # '다음 알림' 값은 임계값에서 계산되므로 공개 로그에서는 생략한다.
+    if not public_log and gold_kimp is not None and (gold_check or {}).get("tradeable", True):
         if gold_kimp <= GOLD_KIMP_LOW:
             cur_level = _get_gold_step_level(gold_kimp, "low")
             next_trigger = GOLD_KIMP_LOW - ((cur_level + 1) * GOLD_KIMP_STEP)

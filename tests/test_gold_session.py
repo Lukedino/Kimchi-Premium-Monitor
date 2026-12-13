@@ -284,6 +284,32 @@ class RunTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 m.validate_state({**base, "gold_hold": bad})
 
+    def _log_with_thresholds(self, environ):
+        thresholds = {"USDT_KIMP_LOW": "-1.37", "USDT_KIMP_HIGH": "7.91",
+                      "GOLD_KIMP_LOW": "-0.63", "GOLD_KIMP_HIGH": "9.29"}
+        m.configure(thresholds)
+        self.addCleanup(m.configure, {})
+        out = io.StringIO()
+        with patch.object(os, "environ", environ), contextlib.redirect_stdout(out):
+            self.run_prices(premium=-1.5, now=MON_1000)
+            self.run_prices(premium=9.6, now=MON_1000 + timedelta(minutes=30))
+        return out.getvalue(), thresholds
+
+    def test_public_log_omits_alert_thresholds(self):
+        """공개 저장소 실행 로그에 운영 임계값을 싣지 않는다(2026-W50 보안 점검 낮음 monitor.py:1570)."""
+        text, thresholds = self._log_with_thresholds({"GITHUB_ACTIONS": "true"})
+        for value in thresholds.values():
+            self.assertNotIn(value, text)
+        self.assertNotIn("다음 알림", text)
+        self.assertNotIn("단계 기준", text)
+        self.assertIn("조건  : 공개 로그에서는 생략", text)
+
+    def test_local_log_keeps_thresholds(self):
+        text, thresholds = self._log_with_thresholds({})
+        for value in thresholds.values():
+            self.assertIn(value, text)
+        self.assertIn("다음 알림", text)
+
     def test_weekend_hold_does_not_count(self):
         for i in range(6):
             self.run_prices(premium=-3.0, now=SAT_1100 + timedelta(minutes=30 * i), status="CLOSE",
