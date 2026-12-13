@@ -128,7 +128,7 @@ class OperatingWorkflowTests(unittest.TestCase):
         install = text.split("      - name: Install dependencies", 1)[1].split("      - name: Run monitor", 1)[0]
         collect, publish = text.split("      - name: Run monitor", 1)[1].split(
             "      - name: Publish saved state", 1)
-        publish, notify = publish.split("      - name: Notify on transition", 1)
+        publish, notify = publish.split("\n  notify:\n", 1)
         self.assertIn("persist-credentials: false", text)
         self.assertIn("--require-hashes -r locks/runtime-linux.txt", install)
         self.assertNotIn("secrets.", install)
@@ -142,14 +142,22 @@ class OperatingWorkflowTests(unittest.TestCase):
         self.assertIn("KIMCHI_PUBLISH_TOKEN: ${{ secrets.GITHUB_TOKEN }}", publish)
         self.assertIn("python -B -S monitor.py --publish-only", publish)
         self.assertNotIn("TELEGRAM", publish)
-        self.assertIn("always()", notify)
+        self.assertIn("if: ${{ always() && github.ref == 'refs/heads/main' }}", notify)
         self.assertIn("continue-on-error: true", notify)
-        self.assertIn("MONITOR_OUTCOME: ${{ steps.monitor.outcome }}", notify)
+        self.assertIn("MONITOR_OUTCOME: ${{ needs.monitor.outputs.monitor_outcome }}", notify)
+        self.assertIn("persist-credentials: false", notify)
         self.assertIn("python -B -S monitor.py --notify-transition", notify)
         self.assertIn("GH_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}", notify)
         self.assertNotIn("KIMCHI_PUBLISH_TOKEN", notify)
         self.assertEqual(text.count("GITHUB_TOKEN"), 2)
-        self.assertIn("     contents: write" + chr(10) + "     actions: read" + chr(10), text)
+        # 쓰기 권한 잡(수집·게시)과 읽기 전용 잡(전이 알림)을 나눈다. 둘 다 main 에서만 돈다.
+        monitor_job = text.split("\n  notify:\n", 1)[0]
+        self.assertIn("    if: ${{ github.ref == 'refs/heads/main' }}\n", monitor_job)
+        self.assertIn("    permissions:\n     contents: write\n    outputs:", monitor_job)
+        self.assertNotIn("actions: read", monitor_job)
+        self.assertNotIn("GH_API_TOKEN", monitor_job)
+        self.assertIn("    permissions:\n     contents: read\n     actions: read\n", notify)
+        self.assertNotIn("write", notify)
         # 정시 실행은 PA 디스패처가 workflow_dispatch(run_mode=schedule)로 보낸다. GHA cron 을 되살리면
         # PA 감시가 다시 이 워크플로의 예약 누락을 추적하고, 디스패처와 이중 실행된다.
         self.assertNotIn("schedule:", text.split("concurrency:", 1)[0])
