@@ -54,6 +54,7 @@ KRX_GOLD_CLOSE = (15, 30)
 INTL_GOLD_MAX_AGE_MIN = 30      # Swissquote 호가가 이보다 오래되면 국제 시세 정지(주말·휴장)로 본다
 GOLD_KIMP_SUSPECT = -8.0        # 장중 실시간인데도 이보다 낮으면 가격 오류 의심 — 매수 신호로 쓰지 않는다
 GOLD_HOLD_NOTICE_RUNS = 4       # 평일 장중에 보류가 이만큼(30분 간격 = 2시간) 이어지면 판정 이상으로 1회 통지
+GOLD_HOLD_KEY = "gold_hold"      # 알림 목록에서 보류 통지를 표시하는 키(상태의 gold_hold.notified 를 전송 확인 뒤 갱신)
 
 # ─── 환경변수 ───────────────────────────────────────────
 # Importing this module does not read credentials or load network clients.
@@ -147,6 +148,12 @@ def validate_state(state: dict):
             raise ValueError("invalid alert entry")
         if "step_level" in entry and (type(entry["step_level"]) is not int or entry["step_level"] < 0):
             raise ValueError("invalid alert step level")
+    if "gold_hold" in state:
+        hold = state["gold_hold"]
+        if (not isinstance(hold, dict) or set(hold) != {"count", "notified"}
+                or type(hold["count"]) is not int or hold["count"] < 0
+                or type(hold["notified"]) is not bool):
+            raise ValueError("invalid gold hold counter")
     health = state.get("health", {})
     if not isinstance(health, dict):
         raise ValueError("health must be an object")
@@ -1478,8 +1485,8 @@ def _run_monitor(*, send_alerts=False, persist_state=False, publish=False,
             count = int(hold.get("count", 0)) + 1
             notified = bool(hold.get("notified"))
             if count >= GOLD_HOLD_NOTICE_RUNS and not notified:
-                alerts.append((format_gold_hold_notice(gold_check, count, now), None, None, None, None))
-                notified = True
+                # notified 는 전송이 확인된 뒤에만 True 로 바꾼다(아래 알림 전송 단계).
+                alerts.append((format_gold_hold_notice(gold_check, count, now), GOLD_HOLD_KEY, None, None, None))
             state["gold_hold"] = {"count": count, "notified": notified}
         else:
             state.pop("gold_hold", None)
@@ -1602,7 +1609,9 @@ def _run_monitor(*, send_alerts=False, persist_state=False, publish=False,
                 print(f"  [Dry run] 알림 후보: {key or 'manual_report'}")
                 continue
             if send_telegram(msg):
-                if key is not None:
+                if key == GOLD_HOLD_KEY:
+                    state["gold_hold"]["notified"] = True
+                elif key is not None:
                     update_alert_state(state, key, value, now, step_level=step_level, extra=extra)
             else:
                 failed_alerts += 1

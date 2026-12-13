@@ -154,7 +154,7 @@ class RunTests(unittest.TestCase):
         m.configure({})
 
     def run_prices(self, *, premium, now, status="OPEN", traded_at="recent", quote_age_min=1,
-                   intl_source="swissquote", **options):
+                   intl_source="swissquote", send_ok=True, **options):
         if traded_at == "recent":
             traded_at = (now - timedelta(minutes=1)).isoformat()
         fx, gold = 1400, 3000
@@ -176,7 +176,7 @@ class RunTests(unittest.TestCase):
             stack.enter_context(patch.object(m, "get_upbit_usdt_price", return_value=1470))
             stack.enter_context(patch.object(m, "get_krx_gold_price_per_gram", side_effect=krx_reader))
             stack.enter_context(patch.object(m, "get_international_gold_usd_per_oz", side_effect=gold_reader))
-            sender = stack.enter_context(patch.object(m, "send_telegram", return_value=True))
+            sender = stack.enter_context(patch.object(m, "send_telegram", return_value=send_ok))
             settings = dict(send_alerts=True, persist_state=True, state_file=self.state_file, now=now)
             settings.update(options)
             m.run_monitor(**settings)
@@ -260,6 +260,29 @@ class RunTests(unittest.TestCase):
         self.assertIn("휴장일이면 무시하세요", msgs[0])
         self.run_prices(premium=0.5, now=MON_1000 + timedelta(hours=4))  # 정상 판정으로 돌아오면 카운터 해제
         self.assertNotIn("gold_hold", self.state())
+
+    def test_failed_hold_notice_is_not_recorded_and_is_retried(self):
+        """보류 통지는 전송이 확인된 뒤에만 notified 로 적는다(2026-W50 보안 점검 낮음 monitor.py:1483)."""
+        hold = dict(premium=-3.0, status="CLOSE", traded_at=FRI_CLOSE)
+        for i in range(3):
+            self.assertEqual(self.run_prices(now=MON_1000 + timedelta(minutes=30 * i), **hold), [])
+        [failed] = self.run_prices(now=MON_1000 + timedelta(minutes=90), send_ok=False, **hold)
+        self.assertTrue(failed.startswith("⚠️ <b>[김프] 금 알림 보류 중</b>"))
+        self.assertEqual(self.state()["gold_hold"], {"count": 4, "notified": False})
+        [retried] = self.run_prices(now=MON_1000 + timedelta(minutes=120), **hold)
+        self.assertTrue(retried.startswith("⚠️ <b>[김프] 금 알림 보류 중</b>"))
+        self.assertEqual(self.state()["gold_hold"], {"count": 5, "notified": True})
+        self.assertEqual(self.run_prices(now=MON_1000 + timedelta(minutes=150), **hold), [])
+
+    def test_invalid_gold_hold_state_is_rejected_on_load(self):
+        base = {"history": [], "last_alert": {}}
+        m.validate_state({**base, "gold_hold": {"count": 3, "notified": False}})
+        for bad in ({"count": "3", "notified": False}, {"count": -1, "notified": False},
+                    {"count": True, "notified": False}, {"count": 1.5, "notified": False},
+                    {"count": 1, "notified": "yes"}, {"count": 1}, [], "x",
+                    {"count": 1, "notified": False, "extra": 1}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                m.validate_state({**base, "gold_hold": bad})
 
     def test_weekend_hold_does_not_count(self):
         for i in range(6):
