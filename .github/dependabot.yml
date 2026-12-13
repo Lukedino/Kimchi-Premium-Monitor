@@ -1,0 +1,13 @@
+# GitHub Actions 액션 SHA 고정 갱신 (2026-W50 보안 점검 S3).
+# 공개 저장소라 Dependabot PR 이 Actions 분을 쓰지 않는다. 메이저 버전은 따로 올린다.
+# PR 이 쌓이면 PA 의 실패 알림이 닫히지 않으므로 월 1회·열린 PR 1개로 제한한다.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 1
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]

@@ -11,7 +11,10 @@ import unittest
 
 
 WORKFLOW = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "offline-tests.yml"
-ALLOWED_ACTIONS = {"actions/checkout@v4", "actions/setup-python@v5"}
+# 액션은 커밋 SHA 로 고정하고 버전은 주석으로 남긴다(2026-W50 보안 점검 S3).
+CHECKOUT_ACTION = "actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0"
+SETUP_PYTHON_ACTION = "actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0"
+ALLOWED_ACTIONS = {CHECKOUT_ACTION, SETUP_PYTHON_ACTION}
 TEST_COMMAND = ["python", "-B", "-S", "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py", "-v"]
 
 
@@ -44,7 +47,7 @@ def run_commands(text):
 def checkout_step(text):
     lines = text.splitlines()
     for index, line in enumerate(lines):
-        match = re.match(r"^([ \t]*)(- )?uses:[ \t]*actions/checkout@v4[ \t]*$", line)
+        match = re.match(r"^([ \t]*)(- )?uses:[ \t]*" + re.escape(CHECKOUT_ACTION) + r"[ \t]*$", line)
         if not match:
             continue
         indent = len(match[1]) + (2 if match[2] else 0)

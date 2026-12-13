@@ -24,7 +24,8 @@ def check_workflow(text):
     if re.search(r"secrets\s*\.|github\.token|\b(write|write-all)\b|^\s*(env|environment|services|container|continue-on-error|shell|defaults|working-directory):", text, re.M):
         return False
     actions = re.findall(r"^\s*(?:-\s*)?uses: (.+)$", text, re.M)
-    if actions != ["actions/checkout@v4", "actions/setup-python@v5"]:
+    if actions != ["actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0",
+                   "actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0"]:
         return False
     if len(re.findall(r"persist-credentials: false", text)) != 1:
         return False
