@@ -1,14 +1,6 @@
 {
   "history": [
     {
-      "time": "2026-12-14T11:25:26.583067+09:00",
-      "usdt_kimp": 1.9248,
-      "gold_kimp": 0.4926,
-      "usd_krw": 1319.6,
-      "intl_gold_usd_oz": 3715.25,
-      "krx_gold_krw_g": 158400.0
-    },
-    {
       "time": "2026-12-14T11:55:17.533982+09:00",
       "usdt_kimp": 1.8399,
       "gold_kimp": 0.5719,
@@ -79,45 +71,53 @@
       "usd_krw": 1320.8,
       "intl_gold_usd_oz": 3712.38,
       "krx_gold_krw_g": 158230.0
+    },
+    {
+      "time": "2026-12-14T16:25:24.395980+09:00",
+      "usdt_kimp": 1.6808,
+      "gold_kimp": 0.4621,
+      "usd_krw": 1320.8,
+      "intl_gold_usd_oz": 3709.0150000000003,
+      "krx_gold_krw_g": 158230.0
     }
   ],
   "last_alert": {},
   "health": {
     "fx": {
       "status": "ok",
-      "last_success": "2026-12-14T06:55:23.265834+00:00",
+      "last_success": "2026-12-14T07:25:25.492605+00:00",
       "consecutive_failures": 0
     },
     "usdt": {
       "status": "ok",
-      "last_success": "2026-12-14T06:55:23.640404+00:00",
+      "last_success": "2026-12-14T07:25:25.731536+00:00",
       "consecutive_failures": 0,
       "last_failure": "2026-11-08T18:59:13.274254+00:00"
     },
     "gold": {
       "status": "ok",
-      "last_success": "2026-12-14T06:55:25.078081+00:00",
+      "last_success": "2026-12-14T07:25:27.108271+00:00",
       "consecutive_failures": 0
     }
   },
   "run": {
-    "time": "2026-12-14T15:55:21.954053+09:00",
+    "time": "2026-12-14T16:25:24.395980+09:00",
     "status": "ok",
     "failed_sources": [],
     "failed_alerts": 0,
     "timing_version": 1,
-    "started_at": "2026-12-14T06:55:21.954053+00:00",
-    "finished_at": "2026-12-14T06:55:25.078115+00:00",
-    "duration_seconds": 3.124052052999996,
+    "started_at": "2026-12-14T07:25:24.395980+00:00",
+    "finished_at": "2026-12-14T07:25:27.108302+00:00",
+    "duration_seconds": 2.7123131309999735,
     "run_mode": "schedule",
-    "observed_interval_seconds": 1800.248006,
+    "observed_interval_seconds": 1802.441927,
     "schedule_delay_seconds": null,
     "issues": [],
     "price_evidence": {
       "fx": {
         "value": 1320.8,
         "source": "naver_fx",
-        "fetched_at": "2026-12-14T06:55:23.264970+00:00",
+        "fetched_at": "2026-12-14T07:25:25.491814+00:00",
         "source_time": null,
         "source_date": null,
         "time_precision": "unknown",
@@ -125,10 +125,10 @@
         "time_issue": "unverified_time_contract"
       },
       "usdt": {
-        "value": 1344.0,
+        "value": 1343.0,
         "source": "upbit",
-        "fetched_at": "2026-12-14T06:55:23.639400+00:00",
-        "source_time": "2026-12-14T06:55:20+00:00",
+        "fetched_at": "2026-12-14T07:25:25.730639+00:00",
+        "source_time": "2026-12-14T07:25:23+00:00",
         "source_date": null,
         "time_precision": "instant",
         "time_resolution": "second",
@@ -137,7 +137,7 @@
       "krx_gold": {
         "value": 158230.0,
         "source": "naver_krx_api",
-        "fetched_at": "2026-12-14T06:55:24.713636+00:00",
+        "fetched_at": "2026-12-14T07:25:26.546831+00:00",
         "source_time": null,
         "source_date": null,
         "time_precision": "unknown",
@@ -145,9 +145,9 @@
         "time_issue": "unverified_time_contract"
       },
       "international_gold": {
-        "value": 3712.38,
+        "value": 3709.0150000000003,
         "source": "swissquote",
-        "fetched_at": "2026-12-14T06:55:25.077097+00:00",
+        "fetched_at": "2026-12-14T07:25:27.107367+00:00",
         "source_time": null,
         "source_date": null,
         "time_precision": "unknown",
@@ -158,7 +158,7 @@
     "finished_scope": "collection_and_delivery"
   },
   "scheduled_start": {
-    "started_at": "2026-12-14T06:55:21.954053+00:00",
-    "run_id": "49230852887"
+    "started_at": "2026-12-14T07:25:24.395980+00:00",
+    "run_id": "49235012551"
   }
 }
