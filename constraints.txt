@@ -17,7 +17,7 @@ python-dateutil==2.9.0.post0
 pytz==2026.3.post1
 requests==2.34.2
 six==1.17.0
-soupsieve==2.9.2
+soupsieve==4.1.4
 typing-extensions==4.16.0
 tzdata==2026.4
 urllib3==2.8.0
